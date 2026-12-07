@@ -1,6 +1,8 @@
 package com.shutterswitch
 
+import android.app.PendingIntent
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -22,32 +24,38 @@ class ShutterTileService : TileService() {
             stopService(intent)
         } else {
             if (!Settings.canDrawOverlays(this)) {
-                // If permission is missing, launch main activity so user can grant it
                 val mainIntent = Intent(this, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 }
-                startActivityAndCollapse(mainIntent)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val pendingIntent = PendingIntent.getActivity(
+                        this,
+                        0,
+                        mainIntent,
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                    )
+                    startActivityAndCollapse(pendingIntent)
+                } else {
+                    @Suppress("DEPRECATION")
+                    startActivityAndCollapse(mainIntent)
+                }
                 return
             }
             ContextCompat.startForegroundService(this, intent)
         }
 
-        // The state will also be updated when WakeLockService starts/stops and 
-        // calls requestListeningState, but we optimistically update here as well.
         updateTileState(!isRunning)
     }
 
     private fun updateTileState(forcedState: Boolean? = null) {
         val tile = qsTile ?: return
         val isRunning = forcedState ?: WakeLockService.isServiceRunning.value
-        
+
         tile.state = if (isRunning) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        // Optionally update the label or subtitle based on state
         tile.label = "No Sleep"
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = if (isRunning) "On" else "Off"
         }
-        
         tile.updateTile()
     }
 }

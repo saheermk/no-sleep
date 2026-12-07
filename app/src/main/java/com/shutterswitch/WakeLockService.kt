@@ -4,28 +4,29 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
-import androidx.core.app.NotificationCompat
-import kotlinx.coroutines.flow.MutableStateFlow
-import android.content.ComponentName
+import android.provider.Settings
 import android.service.quicksettings.TileService
-import android.graphics.PixelFormat
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class WakeLockService : Service() {
-
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
 
     companion object {
         const val CHANNEL_ID = "shutter_switch_channel"
         const val NOTIFICATION_ID = 1001
-        
         val isServiceRunning = MutableStateFlow(false)
     }
 
@@ -35,25 +36,35 @@ class WakeLockService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        isServiceRunning.value = true
-        TileService.requestListeningState(this, ComponentName(this, ShutterTileService::class.java))
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
 
-        // Build and display the persistent foreground notification
         val notification = buildNotification()
-        startForeground(NOTIFICATION_ID, notification)
+        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
 
-        // Show invisible overlay with FLAG_KEEP_SCREEN_ON
+        isServiceRunning.value = true
+        TileService.requestListeningState(
+            this,
+            ComponentName(this, ShutterTileService::class.java)
+        )
         addInvisibleOverlay()
-
         return START_STICKY
     }
 
     override fun onDestroy() {
         super.onDestroy()
         isServiceRunning.value = false
-        TileService.requestListeningState(this, ComponentName(this, ShutterTileService::class.java))
-
-        // Remove the invisible overlay
+        TileService.requestListeningState(
+            this,
+            ComponentName(this, ShutterTileService::class.java)
+        )
         removeInvisibleOverlay()
     }
 
@@ -61,19 +72,14 @@ class WakeLockService : Service() {
 
     private fun addInvisibleOverlay() {
         if (overlayView != null) return
-        
+
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val params = WindowManager.LayoutParams(
             1, 1,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            } else {
-                @Suppress("DEPRECATION")
-                WindowManager.LayoutParams.TYPE_PHONE
-            },
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                    or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                    or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
             PixelFormat.TRANSPARENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -81,25 +87,26 @@ class WakeLockService : Service() {
             y = 0
         }
 
-        overlayView = View(this).apply {
+        val view = View(this).apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
         }
-        
+
         try {
-            windowManager?.addView(overlayView, params)
-        } catch (e: Exception) {
-            e.printStackTrace()
+            windowManager?.addView(view, params)
+            overlayView = view
+        } catch (_: Exception) {
+            stopSelf()
         }
     }
 
     private fun removeInvisibleOverlay() {
-        if (overlayView != null) {
+        overlayView?.let { view ->
             try {
-                windowManager?.removeView(overlayView)
-            } catch (e: Exception) {
-                e.printStackTrace()
+                windowManager?.removeView(view)
+            } catch (_: Exception) {
+            } finally {
+                overlayView = null
             }
-            overlayView = null
         }
     }
 
@@ -112,8 +119,7 @@ class WakeLockService : Service() {
             description = "Keeps screen on via overlay"
             setShowBadge(false)
         }
-        val notificationManager = getSystemService(NotificationManager::class.java)
-        notificationManager.createNotificationChannel(channel)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
     private fun buildNotification(): Notification {
