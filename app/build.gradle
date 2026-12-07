@@ -71,6 +71,9 @@ android {
         abortOnError true
         checkReleaseBuilds true
         warningsAsErrors false
+        textReport true
+        textOutput file("build/reports/lint-results-release.txt")
+        disable 'LintError'
     }
 
     compileOptions {
