@@ -34,10 +34,10 @@ jobs:
 
       - name: Validate signing secrets exist
         env:
-          B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          SPASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KPASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.SIGNING_KEY }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || secrets.ALIAS }}
+          SPASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.KEY_STORE_PASSWORD }}
+          KPASS: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.KEY_PASSWORD }}
         run: |
           if [ -z "$B64" ] || [ -z "$ALIAS" ] || [ -z "$SPASS" ] || [ -z "$KPASS" ]; then
             echo "::error::Missing Android signing secrets. Run 'Setup Android Signing Certificate' first."
@@ -57,8 +57,10 @@ jobs:
           echo "VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 
       - name: Decode signing keystore
+        env:
+          B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.SIGNING_KEY }}
         run: |
-          printf "%s" "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release-keystore.p12"
+          printf "%s" "$B64" | tr -d '\r\n' | base64 -d > "$RUNNER_TEMP/release-keystore.p12"
 
       - name: Run Lint before release build
         run: ./gradlew lintRelease --stacktrace
@@ -66,9 +68,9 @@ jobs:
       - name: Build signed APK and AAB
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release-keystore.p12
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.KEY_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || secrets.ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.KEY_PASSWORD }}
         run: |
           ./gradlew assembleRelease bundleRelease \
             -PversionName="$VERSION_NAME" \
