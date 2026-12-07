@@ -73,3 +73,4 @@ java_pid*.hprof
 release.keystore
 keystore_base64.txt
 .agents/
+*.p12

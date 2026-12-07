@@ -1,20 +1,19 @@
-name: Android CI/CD
+name: Android Signed Release
 
-# Trigger the workflow on pushes to main, or when a version tag (v1.0.0) is pushed, or manually via the Actions tab.
 on:
   push:
-    branches: ["main", "master"]
     tags:
       - "v*"
   workflow_dispatch:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
-  build:
+  build-and-sign:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,64 +25,81 @@ jobs:
         with:
           java-version: "17"
           distribution: "temurin"
-          cache: gradle
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
 
-      - name: Extract version info
-        id: version_info
+      - name: Validate signing secrets exist
+        env:
+          B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SPASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KPASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            TAG_NAME="${{ github.ref_name }}"
-            VERSION_NAME="${TAG_NAME#v}"
-            echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_ENV
-            echo "VERSION_CODE=${{ github.run_number }}" >> $GITHUB_ENV
-          else
-            echo "VERSION_NAME=1.0" >> $GITHUB_ENV
-            echo "VERSION_CODE=1" >> $GITHUB_ENV
+          if [ -z "$B64" ] || [ -z "$ALIAS" ] || [ -z "$SPASS" ] || [ -z "$KPASS" ]; then
+            echo "::error::Missing Android signing secrets. Run 'Setup Android Signing Certificate' first."
+            exit 1
           fi
 
-      - name: Build APKs
-        run: ./gradlew assembleRelease -PversionName=${{ env.VERSION_NAME }} -PversionCode=${{ env.VERSION_CODE }}
-
-      - name: Sign APK
-        uses: ilharp/sign-android-release@v1
-        id: sign_app
-        with:
-          releaseDir: app/build/outputs/apk/release
-          signingKey: ${{ secrets.SIGNING_KEY }}
-          keyAlias: ${{ secrets.ALIAS }}
-          keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
-          keyPassword: ${{ secrets.KEY_PASSWORD }}
-          buildToolsVersion: 34.0.0
-
-      - name: Rename APKs
+      - name: Extract version info
         run: |
-          mv app/build/outputs/apk/release/app-release-unsigned-signed.apk app/build/outputs/apk/release/NoSleep.apk
-          mv app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/apk/release/NoSleep-unsigned.apk
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          else
+            VERSION_NAME="1.0.0-ci.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 
-      - name: Upload Signed APK as Artifact
+      - name: Decode signing keystore
+        run: |
+          printf "%s" "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release-keystore.p12"
+
+      - name: Run Lint before release build
+        run: ./gradlew lintRelease --stacktrace
+
+      - name: Build signed APK and AAB
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release-keystore.p12
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew assembleRelease bundleRelease \
+            -PversionName="${{ env.VERSION_NAME }}" \
+            -PversionCode="${{ env.VERSION_CODE }}" \
+            --stacktrace
+
+      - name: Remove keystore from runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release-keystore.p12"
+
+      - name: Verify APK signature & print SHA-256 cert fingerprint
+        run: |
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
+
+          mkdir -p release-assets
+          cp "$APK_PATH" "release-assets/NoSleep-v${{ env.VERSION_NAME }}.apk"
+          cp "app/build/outputs/bundle/release/app-release.aab" "release-assets/NoSleep-v${{ env.VERSION_NAME }}.aab"
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "release-assets/NoSleep-v${{ env.VERSION_NAME }}.apk"
+
+      - name: Upload signed build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: NoSleep-Signed-APK
-          path: app/build/outputs/apk/release/NoSleep.apk
+          name: NoSleep-Signed-v${{ env.VERSION_NAME }}
+          path: release-assets/
 
-      - name: Upload Unsigned APK as Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: NoSleep-Unsigned-APK
-          path: app/build/outputs/apk/release/NoSleep-unsigned.apk
-
-      # Automatically publish a GitHub Release when a tag (e.g., 'v1.0.0') is pushed
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
-          files: |
-            app/build/outputs/apk/release/NoSleep.apk
-            app/build/outputs/apk/release/NoSleep-unsigned.apk
+          files: release-assets/*
           name: Release ${{ github.ref_name }}
           generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

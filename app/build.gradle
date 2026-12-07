@@ -11,7 +11,7 @@ def getAppVersionName() {
             standardOutput = stdout
         }
         return stdout.toString().trim().replaceFirst(/^v/, "")
-    } catch (Exception e) {
+    } catch (Exception ignored) {
         return "1.0.0"
     }
 }
@@ -24,7 +24,7 @@ def getAppVersionCode() {
             standardOutput = stdout
         }
         return stdout.toString().trim().toInteger()
-    } catch (Exception e) {
+    } catch (Exception ignored) {
         return 1
     }
 }
@@ -41,11 +41,36 @@ android {
         versionName project.hasProperty('versionName') ? project.property('versionName') : getAppVersionName()
     }
 
+    signingConfigs {
+        release {
+            def keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (System.getenv("ANDROID_KEYSTORE_PATH")) {
+                signingConfig signingConfigs.release
+            }
         }
+    }
+
+    lint {
+        abortOnError true
+        checkReleaseBuilds true
+        warningsAsErrors false
     }
 
     compileOptions {
@@ -71,12 +96,8 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.7.0'
     implementation 'androidx.activity:activity-compose:1.8.2'
 
-    // Compose BOM — keeps all Compose versions in sync
     implementation platform('androidx.compose:compose-bom:2024.02.00')
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.compose.ui:ui-graphics'
     implementation 'androidx.compose.material3:material3'
-
-    // For ContextCompat.startForegroundService
-    implementation 'androidx.core:core:1.12.0'
 }
