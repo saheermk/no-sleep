@@ -1,14 +1,10 @@
 package com.shutterswitch
 
-import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
-import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.core.content.ContextCompat
-import androidx.core.service.quicksettings.PendingIntentActivityWrapper
-import androidx.core.service.quicksettings.TileServiceCompat
 
 class ShutterTileService : TileService() {
 
@@ -25,20 +21,6 @@ class ShutterTileService : TileService() {
         if (isRunning) {
             stopService(intent)
         } else {
-            if (!Settings.canDrawOverlays(this)) {
-                val mainIntent = Intent(this, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                }
-                val pendingIntentWrapper = PendingIntentActivityWrapper(
-                    this,
-                    0,
-                    mainIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT,
-                    false
-                )
-                TileServiceCompat.startActivityAndCollapse(this, pendingIntentWrapper)
-                return
-            }
             ContextCompat.startForegroundService(this, intent)
         }
 
