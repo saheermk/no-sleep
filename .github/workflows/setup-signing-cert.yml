@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           java-version: "17"
           distribution: "temurin"
@@ -68,16 +68,17 @@ jobs:
         env:
           HAS_PAT: ${{ secrets.GH_SECRETS_PAT != '' }}
           GH_TOKEN: ${{ secrets.GH_SECRETS_PAT }}
+          GH_REPO: ${{ github.repository }}
           KEY_ALIAS: ${{ inputs.key_alias }}
         run: |
-          printf "%s" "$KEYSTORE_B64" | gh secret set ANDROID_KEYSTORE_BASE64 --repo "${{ github.repository }}"
-          printf "%s" "$KEY_ALIAS" | gh secret set ANDROID_KEY_ALIAS --repo "${{ github.repository }}"
-          printf "%s" "$STORE_PASS" | gh secret set ANDROID_KEYSTORE_PASSWORD --repo "${{ github.repository }}"
-          printf "%s" "$KEY_PASS" | gh secret set ANDROID_KEY_PASSWORD --repo "${{ github.repository }}"
+          printf "%s" "$KEYSTORE_B64" | gh secret set ANDROID_KEYSTORE_BASE64 --repo "$GH_REPO"
+          printf "%s" "$KEY_ALIAS" | gh secret set ANDROID_KEY_ALIAS --repo "$GH_REPO"
+          printf "%s" "$STORE_PASS" | gh secret set ANDROID_KEYSTORE_PASSWORD --repo "$GH_REPO"
+          printf "%s" "$KEY_PASS" | gh secret set ANDROID_KEY_PASSWORD --repo "$GH_REPO"
           echo "Saved all 4 signing secrets to repository." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload keystore backup artifact (expires in 1 day — delete after saving)
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: nosleep-keystore-backup-DELETE-AFTER-SAVING
           path: nosleep-release.p12
