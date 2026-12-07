@@ -94,7 +94,7 @@ jobs:
           subject-path: "release-assets/NoSleep-v${{ env.VERSION_NAME }}.apk"
 
       - name: Upload signed build artifacts
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: NoSleep-Signed-v${{ env.VERSION_NAME }}
           path: release-assets/
