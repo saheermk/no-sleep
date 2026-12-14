@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Set up JDK 17
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: "17"
           distribution: "temurin"
@@ -78,7 +78,7 @@ jobs:
           echo "Saved all 4 signing secrets to repository." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload keystore backup artifact (expires in 1 day — delete after saving)
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nosleep-keystore-backup-DELETE-AFTER-SAVING
           path: nosleep-release.p12
